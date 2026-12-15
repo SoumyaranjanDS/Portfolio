@@ -23,13 +23,39 @@ export function Hero() {
     const nameEl = heroRef.current.querySelector('.hero-name');
     if (nameEl) nameEl.style.opacity = '1';
 
-    const nameChars = heroRef.current.querySelectorAll('.name-char');
-    animate(nameChars, {
+    const solidChars = heroRef.current.querySelectorAll('.name-char-solid');
+    animate(solidChars, {
       translateY: ['130%', '0%'],
       easing: 'outExpo',
       duration: 1400,
       delay: utils.stagger(40, { start: 200 }),
     });
+
+    // Ink-writing reveal for VERSE (generous bounds so italic strokes never clip)
+    const inkChars = heroRef.current.querySelectorAll('.name-char-ink');
+    animate(inkChars, {
+      opacity: [0, 1],
+      clipPath: [
+        'polygon(-20% -20%, -20% -20%, -35% 120%, -35% 120%)',
+        'polygon(-20% -20%, 135% -20%, 120% 120%, -35% 120%)',
+      ],
+      translateX: [-8, 0],
+      easing: 'outCubic',
+      duration: 550,
+      delay: utils.stagger(110, { start: 520 }),
+    });
+
+    // Ink underline stroke draw
+    const inkLine = heroRef.current.querySelector('.verse-ink-path');
+    if (inkLine) {
+      animate(inkLine, {
+        strokeDashoffset: [420, 0],
+        opacity: [0, 0.9],
+        easing: 'outQuart',
+        duration: 950,
+        delay: 900,
+      });
+    }
 
     // Fade in the rest
     const fadeEls = heroRef.current.querySelectorAll('.hero-fade');
@@ -87,11 +113,21 @@ export function Hero() {
         const lerpedC = currentC + (colorBlend - currentC) * 0.06;
         el.dataset.currentC = lerpedC.toFixed(4);
 
-        // white → orange
-        const r = 255;
-        const g = Math.round(255 - (255 - 107) * lerpedC);
-        const b = Math.round(255 - 255 * lerpedC);
-        el.style.color = `rgb(${r},${g},${b})`;
+        // white → orange (#f97316) (solid for SOUMYA, hollow-fill + stroke for VERSE)
+        const isOutline = el.dataset.variant === 'outline';
+        if (isOutline) {
+          el.style.color = `rgba(249, 115, 22, ${(lerpedC * 0.92).toFixed(3)})`;
+          const strokeR = Math.round(255 - (255 - 249) * lerpedC);
+          const strokeG = Math.round(255 - (255 - 115) * lerpedC);
+          const strokeB = Math.round(255 - (255 - 22) * lerpedC);
+          el.style.webkitTextStroke = `1.5px rgba(${strokeR}, ${strokeG}, ${strokeB}, ${(0.82 + 0.18 * lerpedC).toFixed(3)})`;
+        } else {
+          const r = Math.round(255 - (255 - 249) * lerpedC);
+          const g = Math.round(255 - (255 - 115) * lerpedC);
+          const b = Math.round(255 - (255 - 22) * lerpedC);
+          el.style.webkitTextStroke = `1.5px rgba(${r}, ${g}, ${b}, 0.9)`;
+          el.style.setProperty('--scratch-fill', `rgb(${r},${g},${b})`);
+        }
       }
 
       rafRef.current = requestAnimationFrame(loop);
@@ -146,13 +182,37 @@ export function Hero() {
           <h1 className="hero-name" style={{ opacity: 0 }}>
             <span className="hero-name-line">
               {'SOUMYA'.split('').map((ch, i) => (
-                <span key={`s-${i}`} ref={addCharRef} className="name-char" data-current-c="0">{ch}</span>
+                <span
+                  key={`s-${i}`}
+                  ref={addCharRef}
+                  className="name-char name-char-solid name-char-scratch"
+                  data-current-c="0"
+                  data-variant="solid"
+                  data-char={ch}
+                  style={{ '--scratch-delay': `${i * 0.16}s` }}
+                >
+                  {ch}
+                </span>
               ))}
             </span>
-            <span className="hero-name-line">
-              {'VERSE'.split('').map((ch, i) => (
-                <span key={`v-${i}`} ref={addCharRef} className="name-char" data-current-c="0">{ch}</span>
-              ))}
+            <span className="hero-name-line hero-name-line-italic">
+              <span className="verse-wrap">
+                {'VERSE'.split('').map((ch, i) => (
+                  <span key={`v-${i}`} ref={addCharRef} className="name-char name-char-outline name-char-ink" data-current-c="0" data-variant="outline">{ch}</span>
+                ))}
+                <svg className="verse-ink-svg" viewBox="0 0 360 28" fill="none" preserveAspectRatio="none" aria-hidden="true">
+                  <path
+                    className="verse-ink-path"
+                    d="M4 19 C 75 26, 165 6, 265 15 C 304 18, 334 11, 355 4"
+                    stroke="#f97316"
+                    strokeWidth="2.4"
+                    strokeLinecap="round"
+                    strokeDasharray="420"
+                    strokeDashoffset="420"
+                    style={{ opacity: 0 }}
+                  />
+                </svg>
+              </span>
             </span>
           </h1>
         </div>
@@ -160,13 +220,9 @@ export function Hero() {
         {/* Right side paragraphs — hidden until revealed */}
         <div className="hero-text-block hero-fade" data-parallax="0.25" style={{ opacity: 0 }}>
           <p className="hero-para">
-            I craft digital experiences at the intersection of design and engineering. 
-            With a focus on full-stack development and machine learning, I build products 
+            I craft digital experiences at the intersection of design and engineering.
+            With a focus on full-stack development and machine learning, I build products
             that are as thoughtful in their architecture as they are in their interface.
-          </p>
-          <p className="hero-para-small">
-            Currently pursuing MCA at Trident Academy of Creative Technology, 
-            Bhubaneswar — always building, always learning.
           </p>
         </div>
       </section>
@@ -238,9 +294,9 @@ export function Hero() {
 
         .hero-name {
           font-family: var(--font-serif);
-          font-weight: 600;
-          font-size: clamp(3.2rem, 11vw, 9rem);
-          line-height: 1.05;
+          font-weight: 400;
+          font-size: clamp(2.8rem, 9vw, 7.4rem);
+          line-height: 0.96;
           letter-spacing: -0.04em;
           color: #ffffff;
           margin: 0;
@@ -249,12 +305,116 @@ export function Hero() {
 
         .hero-name-line {
           display: block;
-          clip-path: inset(-20% 0 -15% 0);
+          clip-path: inset(-20% -10% -15% -5%);
+        }
+
+        .hero-name-line-italic {
+          padding-left: 0;
+          padding-top: 0.14em;
+          padding-right: 0.18em;
+          clip-path: none;
+          font-style: italic;
+          font-weight: 300;
+          letter-spacing: -0.02em;
+        }
+
+        .verse-wrap {
+          position: relative;
+          display: inline-block;
+        }
+
+        .verse-ink-svg {
+          position: absolute;
+          left: -2%;
+          bottom: -14px;
+          width: 104%;
+          height: 22px;
+          pointer-events: none;
         }
 
         .name-char {
           display: inline-block;
           cursor: default;
+        }
+
+        .name-char-scratch {
+          position: relative;
+          color: transparent;
+          -webkit-text-stroke: 1.5px rgba(255, 255, 255, 0.88);
+        }
+
+        .name-char-scratch::after {
+          content: attr(data-char);
+          position: absolute;
+          inset: 0;
+          color: var(--scratch-fill, #ffffff);
+          -webkit-text-stroke: 0px transparent;
+          pointer-events: none;
+          animation: soumyaScratch 10.4s cubic-bezier(0.4, 0, 0.2, 1) var(--scratch-delay, 0s) infinite;
+        }
+
+        @keyframes soumyaScratch {
+          /* Cycle 1: White scratch fill & unfill */
+          0%, 4% {
+            color: var(--scratch-fill, #ffffff);
+            clip-path: polygon(-10% 115%, -10% 115%, -10% 115%, -10% 115%, -10% 115%, -10% 115%);
+          }
+          9% {
+            clip-path: polygon(-10% 115%, 35% 65%, 18% 45%, 52% 20%, 28% -10%, -10% -10%);
+          }
+          14% {
+            clip-path: polygon(-10% 115%, 72% 88%, 55% 58%, 85% 32%, 65% -10%, -10% -10%);
+          }
+          20%, 27% {
+            color: var(--scratch-fill, #ffffff);
+            clip-path: polygon(-10% 115%, 135% 115%, 135% 55%, 135% 25%, 135% -10%, -10% -10%);
+          }
+          33% {
+            clip-path: polygon(35% 115%, 135% 115%, 135% 55%, 135% -10%, 45% -10%, 20% 52%);
+          }
+          39% {
+            clip-path: polygon(78% 115%, 135% 115%, 135% 55%, 135% -10%, 82% -10%, 62% 48%);
+          }
+          44%, 50% {
+            color: var(--scratch-fill, #ffffff);
+            clip-path: polygon(135% 115%, 135% 115%, 135% 115%, 135% -10%, 135% -10%, 135% -10%);
+          }
+
+          /* Cycle 2: Orange (#f97316) scratch fill & unfill */
+          50.1%, 54% {
+            color: #f97316;
+            clip-path: polygon(-10% 115%, -10% 115%, -10% 115%, -10% 115%, -10% 115%, -10% 115%);
+          }
+          59% {
+            clip-path: polygon(-10% 115%, 35% 65%, 18% 45%, 52% 20%, 28% -10%, -10% -10%);
+          }
+          64% {
+            clip-path: polygon(-10% 115%, 72% 88%, 55% 58%, 85% 32%, 65% -10%, -10% -10%);
+          }
+          70%, 77% {
+            color: #f97316;
+            clip-path: polygon(-10% 115%, 135% 115%, 135% 55%, 135% 25%, 135% -10%, -10% -10%);
+          }
+          83% {
+            clip-path: polygon(35% 115%, 135% 115%, 135% 55%, 135% -10%, 45% -10%, 20% 52%);
+          }
+          89% {
+            clip-path: polygon(78% 115%, 135% 115%, 135% 55%, 135% -10%, 82% -10%, 62% 48%);
+          }
+          94%, 100% {
+            color: #f97316;
+            clip-path: polygon(135% 115%, 135% 115%, 135% 115%, 135% -10%, 135% -10%, 135% -10%);
+          }
+        }
+
+        .name-char-outline {
+          color: transparent;
+          -webkit-text-stroke: 1.5px rgba(255, 255, 255, 0.85);
+        }
+
+        .name-char-ink {
+          opacity: 0;
+          clip-path: polygon(-20% -20%, -20% -20%, -35% 120%, -35% 120%);
         }
 
         .hero-text-block {

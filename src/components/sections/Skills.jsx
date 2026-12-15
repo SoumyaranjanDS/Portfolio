@@ -246,6 +246,7 @@ export function Skills() {
                           alt={skill.name}
                           className="os-skill-icon"
                           loading="lazy"
+                          decoding="async"
                         />
                       </div>
                       <span className="os-skill-name">{skill.name}</span>

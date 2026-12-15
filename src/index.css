@@ -88,10 +88,65 @@
 /* ============================================
    BASE RESET
    ============================================ */
-*, *::before, *::after {
-  margin: 0;
-  padding: 0;
-  box-sizing: border-box;
+@layer base {
+  *, *::before, *::after {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+  }
+}
+
+@keyframes pchat-open {
+  from { opacity: 0; transform: translateY(14px) scale(0.95); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes pchat-close {
+  from { opacity: 1; transform: translateY(0) scale(1); }
+  to { opacity: 0; transform: translateY(14px) scale(0.95); }
+}
+
+@keyframes pchat-mobile-in {
+  from { opacity: 0; transform: translateY(28px) scale(0.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes pchat-mobile-out {
+  from { opacity: 1; transform: translateY(0) scale(1); }
+  to { opacity: 0; transform: translateY(28px) scale(0.97); }
+}
+
+@keyframes pchat-msg-user {
+  from { opacity: 0; transform: translateY(8px) translateX(6px) scale(0.97); }
+  to { opacity: 1; transform: translateY(0) translateX(0) scale(1); }
+}
+
+@keyframes pchat-msg-bot {
+  from { opacity: 0; transform: translateY(8px) translateX(-6px) scale(0.97); }
+  to { opacity: 1; transform: translateY(0) translateX(0) scale(1); }
+}
+
+@keyframes pchat-swim {
+  0% {
+    opacity: 0;
+    transform: translate3d(-50%, 0, 0) scale(0.55);
+  }
+  7% {
+    opacity: 0.95;
+    transform: translate3d(calc(-50% + 4px), -28px, 0) scale(0.9);
+  }
+  21% {
+    opacity: 0.9;
+    transform: translate3d(calc(-50% - 4px), -86px, 0) scale(1.15);
+  }
+  32% {
+    opacity: 0.65;
+    transform: translate3d(calc(-50% + 3px), -140px, 0) scale(1.3);
+  }
+  38%, 100% {
+    opacity: 0;
+    transform: translate3d(-50%, -170px, 0) scale(1.4);
+  }
 }
 
 html {
@@ -99,6 +154,7 @@ html {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
+  scrollbar-width: none;
 }
 
 body {
@@ -108,6 +164,7 @@ body {
   color: var(--color-on-surface);
   background-color: var(--color-surface);
   overflow-x: hidden;
+  -ms-overflow-style: none;
 }
 
 ::selection {
@@ -115,11 +172,12 @@ body {
   color: var(--color-on-primary);
 }
 
-/* Scrollbar — minimal */
-::-webkit-scrollbar { width: 4px; }
-::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: var(--color-surface-dim); }
-::-webkit-scrollbar-thumb:hover { background: var(--color-outline); }
+/* Scrollbar — hidden so no right-edge gutter appears over full-bleed sections */
+::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
 
 /* Skip link */
 .skip-link {
@@ -141,9 +199,11 @@ body {
 .skip-link:focus { top: 16px; }
 
 /* Focus */
-*:focus-visible {
-  outline: 2px solid var(--color-primary);
-  outline-offset: 3px;
+@layer base {
+  *:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 3px;
+  }
 }
 
 /* ============================================

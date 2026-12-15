@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { ArrowUpRight, ChevronLeft, ChevronRight, Sparkles, X } from 'lucide-react';
 
 const projectsData = [
   {
@@ -89,17 +90,43 @@ function mapRange(value, inMin, inMax, outMin, outMax) {
   return outMin + t * (outMax - outMin);
 }
 
+// Shortest signed angular distance in [-180, 180] for infinite 3D wrapping
+function normalizeAngle(deg) {
+  return ((((deg % 360) + 540) % 360) - 180);
+}
+
 export function Projects() {
   const containerRef = useRef(null);
+  const trackRef = useRef(null);
+  const dragRef = useRef({ active: false, startX: 0, startManual: 0, moved: false });
   const [visible, setVisible] = useState(false);
-  const [hoveredProj, setHoveredProj] = useState(projectsData[0].id);
+  const [manualAngle, setManualAngle] = useState(0);
+  const [isDragging, setIsDragging] = useState(false);
   const [modalProj, setModalProj] = useState(null);
 
-  // Stop body scroll when modal is open
+  // Stop body scroll when modal is open + keyboard Escape / Arrow navigation
   useEffect(() => {
     if (modalProj) document.body.style.overflow = 'hidden';
     else document.body.style.overflow = 'auto';
-    return () => { document.body.style.overflow = 'auto'; };
+
+    const onKeyDown = (e) => {
+      if (!modalProj) return;
+      if (e.key === 'Escape') setModalProj(null);
+      if (e.key === 'ArrowRight') {
+        const i = projectsData.findIndex((p) => p.id === modalProj.id);
+        setModalProj(projectsData[(i + 1) % projectsData.length]);
+      }
+      if (e.key === 'ArrowLeft') {
+        const i = projectsData.findIndex((p) => p.id === modalProj.id);
+        setModalProj(projectsData[(i - 1 + projectsData.length) % projectsData.length]);
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = 'auto';
+      window.removeEventListener('keydown', onKeyDown);
+    };
   }, [modalProj]);
 
   // Animation values mapped from scroll
@@ -130,54 +157,97 @@ export function Projects() {
       }
       const rect = containerRef.current.getBoundingClientRect();
       const totalScroll = rect.height - window.innerHeight;
-      const scrolled = -rect.top / totalScroll;
-      setProgress(Math.max(0, Math.min(1, scrolled)));
+      const scrolled = totalScroll > 0 ? -rect.top / totalScroll : 0;
+      const clamped = Math.max(0, Math.min(1, scrolled));
+      setProgress(clamped);
+      if (clamped <= 0.15) {
+        setManualAngle((prev) => (prev !== 0 ? 0 : prev));
+      }
       raf = requestAnimationFrame(update);
     };
     raf = requestAnimationFrame(update);
     return () => cancelAnimationFrame(raf);
   }, []);
 
-  // ---- TIMELINE CALCULATIONS ----
+  // ---- TIMELINE CALCULATIONS (snappy ~480vh runway) ----
+  // 1. Cursor Movement (0% - 9%)
+  const cursorX = mapRange(progress, 0, 0.09, 40, 0);
+  const cursorY = mapRange(progress, 0, 0.09, 40, 0);
 
-  // 1. Cursor Movement (0% - 25%)
-  // Cursor starts off-screen bottom right -> moves to center
-  const cursorX = mapRange(progress, 0, 0.25, 40, 0);
-  const cursorY = mapRange(progress, 0, 0.25, 40, 0);
-  
-  // 2. Cursor Click (25% - 30%)
+  // 2. Cursor Click (9% - 13%)
   let cursorScale = 1;
   let rippleScale = 0;
   let rippleOpacity = 0;
-  if (progress > 0.25 && progress <= 0.28) {
-    cursorScale = 0.8; // Press down
-  } else if (progress > 0.28 && progress <= 0.35) {
-    cursorScale = 1; // Release
-    rippleScale = mapRange(progress, 0.28, 0.35, 0.2, 2.5);
-    rippleOpacity = mapRange(progress, 0.28, 0.35, 0.6, 0);
-  } else if (progress > 0.35) {
-    // Fade out cursor after click
-    cursorScale = mapRange(progress, 0.35, 0.4, 1, 0);
+  if (progress > 0.09 && progress <= 0.11) {
+    cursorScale = 0.8;
+  } else if (progress > 0.11 && progress <= 0.14) {
+    cursorScale = 1;
+    rippleScale = mapRange(progress, 0.11, 0.14, 0.2, 2.5);
+    rippleOpacity = mapRange(progress, 0.11, 0.14, 0.6, 0);
+  } else if (progress > 0.14) {
+    cursorScale = mapRange(progress, 0.14, 0.17, 1, 0);
   }
 
-  // 3. Folder Open (30% - 60%)
-  // Flap uses rotateX. 0 = closed, -180 = completely open and flipped back
-  const flapAngle = mapRange(progress, 0.30, 0.60, 0, -180);
-  
-  // Z-index trick: When the flap passes 90 degrees, we need its back to be invisible 
-  // or style it properly. preserve-3d handles most of this.
+  // 3. Folder Open (12% - 23%)
+  const flapAngle = mapRange(progress, 0.12, 0.23, 0, -180);
 
-  // 4. Folder Drop & Blur (60% - 90%)
-  // Folder scales down, pushes backwards (Y drop), blurs heavily, and fades.
-  const folderScale = mapRange(progress, 0.60, 0.90, 1, 0.4);
-  const folderY = mapRange(progress, 0.60, 0.90, 0, 150);
-  const folderBlur = mapRange(progress, 0.60, 0.90, 0, 24);
-  const folderOpacity = mapRange(progress, 0.75, 0.90, 1, 0);
+  // 4. Folder Drop & Blur (23% - 33%)
+  const folderScale = mapRange(progress, 0.23, 0.33, 1, 0.45);
+  const folderY = mapRange(progress, 0.23, 0.33, 0, 140);
+  const folderBlur = mapRange(progress, 0.23, 0.33, 0, 22);
+  const folderOpacity = mapRange(progress, 0.27, 0.33, 1, 0);
+  const scrollHintOpacity = mapRange(progress, 0.04, 0.12, 1, 0);
 
-  // 5. Content Reveal (75% - 95%)
-  // "Selected Works" drops down from ceiling
-  const contentOpacity = mapRange(progress, 0.75, 0.95, 0, 1);
-  const contentY = mapRange(progress, 0.75, 0.95, -60, 0);
+  // 5. Filmstrip Reveal Inside Opened Folder (28% - 36%)
+  const filmstripOpacity = mapRange(progress, 0.28, 0.36, 0, 1);
+  const filmstripScale = mapRange(progress, 0.28, 0.36, 0.94, 1);
+
+  // 6. 3D Carousel Spinner Rotation (36% - 100%) + Infinite Manual Spin
+  const filmstripProgress = mapRange(progress, 0.36, 1.0, 0, 1);
+  const angleStep = 360 / projectsData.length; // 45deg per card
+  const scrollAngle = -filmstripProgress * (projectsData.length - 1) * angleStep;
+  const carouselAngle = scrollAngle + manualAngle;
+
+  // Determine whichever card is closest to 0deg front (works for both scroll & infinite manual spin)
+  let activeSlide = 0;
+  let minFrontDist = Infinity;
+  projectsData.forEach((_, idx) => {
+    const d = Math.abs(normalizeAngle(idx * angleStep + carouselAngle));
+    if (d < minFrontDist) {
+      minFrontDist = d;
+      activeSlide = idx;
+    }
+  });
+
+  const handlePointerDown = (e) => {
+    if (progress <= 0.33) return;
+    // Ignore drag start if user clicked a button/link directly
+    if (e.target.closest('a, button')) return;
+    dragRef.current = {
+      active: true,
+      startX: e.clientX,
+      startManual: manualAngle,
+      moved: false,
+    };
+    setIsDragging(true);
+  };
+
+  const handlePointerMove = (e) => {
+    if (!dragRef.current.active) return;
+    const dx = e.clientX - dragRef.current.startX;
+    if (Math.abs(dx) > 4) dragRef.current.moved = true;
+    setManualAngle(dragRef.current.startManual + dx * 0.25);
+  };
+
+  const handlePointerUp = () => {
+    if (!dragRef.current.active) return;
+    dragRef.current.active = false;
+    setIsDragging(false);
+  };
+
+  const spinBy = (dir) => {
+    setManualAngle((prev) => prev + dir * angleStep);
+  };
 
   return (
     <>
@@ -188,6 +258,12 @@ export function Projects() {
           <div className="proj-label-container">
             <span className={`proj-label ${visible ? 'proj-visible' : ''}`}>
               Selected Works
+            </span>
+            <span
+              className={`proj-scroll-hint ${visible ? 'proj-visible' : ''}`}
+              style={{ opacity: visible ? scrollHintOpacity : 0 }}
+            >
+              Scroll to open the folder <span className="proj-scroll-arrow">&darr;</span>
             </span>
           </div>
 
@@ -239,7 +315,7 @@ export function Projects() {
                   </svg>
 
                   {/* Click Ripple Effect */}
-                  {progress > 0.28 && progress < 0.35 && (
+                  {progress > 0.11 && progress < 0.15 && (
                     <div 
                       className="click-ripple"
                       style={{
@@ -253,128 +329,344 @@ export function Projects() {
               </div>
             </div>
 
-            {/* === FINAL CONTENT === 
-                Sitting absolutely positioned behind the folder, fades in as folder zooms/fades out */}
-            <div 
-              className="proj-real-content"
+            {/* === 3D CAROUSEL SPINNER REVEALED INSIDE OPENED FOLDER === */}
+            <div
+              className="absolute inset-0 overflow-hidden bg-[#0a0a0a] text-white font-sans flex flex-col justify-center"
               style={{
-                opacity: contentOpacity,
-                transform: `translateY(${contentY}px)`,
-                pointerEvents: progress > 0.9 ? 'auto' : 'none'
+                opacity: filmstripOpacity,
+                transform: `scale(${filmstripScale})`,
+                pointerEvents: progress > 0.33 ? 'auto' : 'none',
               }}
             >
-              {/* We replaced the grid inside the folder with just the title. 
-                  The title reveals, then automatically scrolls away 
-                  as the user continues down into the stacking cards. */}
-              <div className="proj-page" style={{ height: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                <h2 className="proj-page-title" style={{ fontSize: 'clamp(3rem, 8vw, 6rem)', margin: 0 }}>Selected Works</h2>
-              </div>
-            </div>
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_45%,rgba(249,115,22,0.16),transparent_60%)]"
+              />
 
-          </div>
-        </div>
-      </section>
-
-      {/* === LIST & PREVIEW SEQUENCE === */}
-      <section className="lp-section">
-        <div className="lp-container">
-          
-          {/* Left Side: Typography List */}
-          <div className="lp-left">
-            <div className="lp-list">
-              {projectsData.map(proj => (
+              {/* 3D Perspective Stage (supports horizontal drag/swipe infinite spin) */}
+              <div
+                onPointerDown={handlePointerDown}
+                onPointerMove={handlePointerMove}
+                onPointerUp={handlePointerUp}
+                onPointerCancel={handlePointerUp}
+                onPointerLeave={handlePointerUp}
+                className={`relative w-full h-[76vh] max-h-[600px] flex items-center justify-center select-none touch-pan-y ${
+                  isDragging ? 'cursor-grabbing' : 'cursor-grab'
+                }`}
+                style={{
+                  perspective: '1600px',
+                  ['--carousel-radius']: 'clamp(360px, 58vw, 680px)',
+                }}
+              >
+                {/* Rotating 3D Cylinder */}
                 <div
-                  key={proj.id}
-                  className={`lp-item ${hoveredProj === proj.id ? 'active' : ''}`}
-                  onMouseEnter={() => setHoveredProj(proj.id)}
-                  onClick={() => setModalProj(proj)}
+                  ref={trackRef}
+                  className="relative w-[78vw] max-w-[440px] h-[400px] sm:h-[430px]"
+                  style={{
+                    transformStyle: 'preserve-3d',
+                    transform: `translateZ(calc(-1 * var(--carousel-radius))) rotateY(${carouselAngle}deg)`,
+                    transition: isDragging ? 'none' : 'transform 0.35s cubic-bezier(0.22, 1, 0.36, 1)',
+                    willChange: 'transform',
+                  }}
                 >
-                  <div className="lp-item-header">
-                    <span className="lp-item-num">{String(proj.id).padStart(2, '0')}</span>
-                    <h2 className="lp-item-title">{proj.title}</h2>
-                    <span className="lp-item-arrow">→</span>
-                  </div>
+                  {projectsData.map((proj, idx) => {
+                    const cardAngle = idx * angleStep;
+                    const relAngle = Math.abs(normalizeAngle(cardAngle + carouselAngle));
+                    const isFront = relAngle < 22;
+                    const cardOpacity = relAngle > 95 ? 0 : Math.max(0.25, 1 - relAngle / 100);
 
-                  {/* Mobile Accordion Content (Only visible on small screens) */}
-                  <div className="lp-item-mobile-content">
-                    <img src={proj.image} alt={proj.title} className="lp-mobile-img" />
-                    <button className="lp-mobile-btn" onClick={(e) => { e.stopPropagation(); setModalProj(proj); }}>
-                      View Project Details
-                    </button>
-                  </div>
+                    return (
+                      <article
+                        key={proj.id}
+                        style={{
+                          transform: `rotateY(${cardAngle}deg) translateZ(var(--carousel-radius))`,
+                          opacity: cardOpacity,
+                          zIndex: Math.round(100 - relAngle),
+                          backfaceVisibility: 'hidden',
+                          pointerEvents: isFront && progress > 0.33 ? 'auto' : 'none',
+                        }}
+                        className={`absolute inset-0 flex flex-col justify-between rounded-2xl border bg-[#121212] p-4 sm:p-5 shadow-[0_30px_80px_rgba(0,0,0,0.8)] transition-colors duration-300 ${
+                          isFront ? 'border-orange-500/50' : 'border-white/10'
+                        }`}
+                      >
+                        {/* Preview Image */}
+                        <button
+                          type="button"
+                          onClick={() => setModalProj(proj)}
+                          className="group relative block w-full overflow-hidden rounded-xl border border-white/10 bg-[#1a1a1a] cursor-pointer text-left"
+                        >
+                          <div className="aspect-[16/9] w-full overflow-hidden">
+                            <img
+                              src={proj.image}
+                              alt={proj.title}
+                              loading="lazy"
+                              decoding="async"
+                              className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.04]"
+                            />
+                          </div>
+                        </button>
+
+                        {/* Info */}
+                        <div className="flex flex-col gap-2 pt-3">
+                          <div className="flex items-center justify-between text-[11px] font-mono tracking-widest uppercase">
+                            <span className="text-orange-500 font-semibold">
+                              {String(idx + 1).padStart(2, '0')} / {String(projectsData.length).padStart(2, '0')}
+                            </span>
+                            <span className="text-white/50 truncate max-w-[65%]">{proj.subtitle}</span>
+                          </div>
+
+                          <h3 className="text-xl sm:text-2xl font-semibold tracking-[-0.02em] text-white">
+                            {proj.title}
+                          </h3>
+
+                          <p className="text-xs sm:text-[13px] leading-relaxed text-white/65 line-clamp-2">
+                            {proj.description}
+                          </p>
+
+                          <div className="flex items-center justify-between gap-2 pt-2">
+                            <div className="flex flex-wrap gap-1">
+                              {proj.stack.slice(0, 3).map((tech) => (
+                                <span
+                                  key={tech}
+                                  className="rounded-full border border-white/12 bg-white/5 px-2.5 py-0.5 text-[10px] font-medium text-white/75"
+                                >
+                                  {tech}
+                                </span>
+                              ))}
+                            </div>
+
+                            <div className="flex items-center gap-2 shrink-0">
+                              <a
+                                href={proj.liveLink}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1 rounded-full bg-orange-500 px-3.5 py-1.5 text-[11px] font-semibold text-white transition hover:bg-orange-600"
+                              >
+                                <span>Live</span>
+                                <ArrowUpRight size={12} />
+                              </a>
+                              <button
+                                type="button"
+                                onClick={() => setModalProj(proj)}
+                                className="rounded-full border border-white/20 px-3.5 py-1.5 text-[11px] font-semibold text-white/85 transition hover:border-white hover:bg-white/10 cursor-pointer"
+                              >
+                                Details
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      </article>
+                    );
+                  })}
                 </div>
-              ))}
-            </div>
-          </div>
+              </div>
 
-          {/* Right Side: Image Preview */}
-          <div className="lp-right">
-            <div className="lp-preview-window">
-              {projectsData.map(proj => (
-                <img 
-                  key={proj.id}
-                  src={proj.image} 
-                  alt={proj.title}
-                  className={`lp-preview-img ${hoveredProj === proj.id ? 'active' : ''}`}
-                />
-              ))}
+              {/* Bottom 3D Spinner Progress HUD + Manual Spin Controls */}
+              <div className="absolute bottom-6 left-6 right-6 sm:left-14 sm:right-14 flex items-center gap-4">
+                <span className="pointer-events-none font-mono text-xs font-semibold tracking-widest text-white/80 shrink-0">
+                  {String(activeSlide + 1).padStart(2, '0')} / {String(projectsData.length).padStart(2, '0')}
+                </span>
+                <div className="pointer-events-none relative h-[2px] flex-1 overflow-hidden bg-white/15 rounded-full">
+                  <div
+                    className="h-full w-full origin-left bg-orange-500"
+                    style={{ transform: `scaleX(${filmstripProgress})` }}
+                  />
+                </div>
+                <span className="pointer-events-none hidden sm:inline text-[11px] font-medium tracking-[0.08em] uppercase text-white/50 shrink-0">
+                  {projectsData[activeSlide]?.title}
+                </span>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => spinBy(1)}
+                    aria-label="Previous project"
+                    className="flex h-8 w-8 items-center justify-center rounded-full border border-white/20 bg-white/5 text-white/85 hover:border-orange-500 hover:bg-orange-500 hover:text-white transition cursor-pointer"
+                  >
+                    <ChevronLeft size={15} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => spinBy(-1)}
+                    aria-label="Next project"
+                    className="flex h-8 w-8 items-center justify-center rounded-full border border-white/20 bg-white/5 text-white/85 hover:border-orange-500 hover:bg-orange-500 hover:text-white transition cursor-pointer"
+                  >
+                    <ChevronRight size={15} />
+                  </button>
+                </div>
+              </div>
             </div>
-          </div>
 
+          </div>
         </div>
       </section>
 
-      {/* === PROJECT SPLIT-SCREEN MODAL === */}
-      <div className={`proj-modal-overlay ${modalProj ? 'open' : ''}`} onClick={() => setModalProj(null)}>
-        <div className={`proj-modal ${modalProj ? 'open' : ''}`} onClick={e => e.stopPropagation()}>
-          {modalProj && (
-            <>
-              <button className="modal-close" onClick={() => setModalProj(null)} aria-label="Close Project Modal">✕</button>
-              
-              <div className="modal-left">
-                <img src={modalProj.image} alt={modalProj.title} className="modal-hero-img" />
+      {/* === CREATIVE PROJECT DETAILS MODAL === */}
+      {modalProj && (
+        <div
+          className="fixed inset-0 z-[999] flex items-center justify-center bg-black/80 backdrop-blur-md p-3 sm:p-6 font-sans"
+          onClick={() => setModalProj(null)}
+        >
+          <div
+            role="dialog"
+            aria-label={`${modalProj.title} details`}
+            onClick={(e) => e.stopPropagation()}
+            className="relative w-full max-w-5xl max-h-[90dvh] overflow-y-auto rounded-2xl border border-white/15 bg-[#0f0f10] text-white shadow-[0_32px_90px_rgba(0,0,0,0.85)] [animation:pchat-open_0.24s_cubic-bezier(0.22,1,0.36,1)_both]"
+          >
+            {/* Top Modal Bar */}
+            <div className="flex items-center justify-between border-b border-white/10 px-5 py-3.5 sm:px-7">
+              <div className="flex items-center gap-3 font-mono text-xs uppercase tracking-widest text-white/60">
+                <span className="text-orange-500 font-semibold">
+                  {String(projectsData.findIndex((p) => p.id === modalProj.id) + 1).padStart(2, '0')} / {String(projectsData.length).padStart(2, '0')}
+                </span>
+                <span className="hidden sm:inline">&middot;</span>
+                <span className="hidden sm:inline">{modalProj.subtitle}</span>
               </div>
-              
-              <div className="modal-right">
-                <div className="modal-header">
-                  <h2 className="modal-title">{modalProj.title}</h2>
-                  <h3 className="modal-subtitle">{modalProj.subtitle}</h3>
-                </div>
-                
-                <p className="modal-desc">{modalProj.description}</p>
-                
-                <div className="modal-stack">
-                  <span className="modal-label">Tech Stack</span>
-                  <div className="modal-tags">
-                    {modalProj.stack.map(s => <span key={s} className="modal-tag">{s}</span>)}
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const i = projectsData.findIndex((p) => p.id === modalProj.id);
+                    setModalProj(projectsData[(i - 1 + projectsData.length) % projectsData.length]);
+                  }}
+                  aria-label="Previous project"
+                  className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/15 text-white/75 hover:border-orange-500 hover:text-white transition cursor-pointer"
+                >
+                  <ChevronLeft size={15} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const i = projectsData.findIndex((p) => p.id === modalProj.id);
+                    setModalProj(projectsData[(i + 1) % projectsData.length]);
+                  }}
+                  aria-label="Next project"
+                  className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/15 text-white/75 hover:border-orange-500 hover:text-white transition cursor-pointer"
+                >
+                  <ChevronRight size={15} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setModalProj(null)}
+                  aria-label="Close modal"
+                  className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/10 text-white hover:bg-orange-500 transition cursor-pointer"
+                >
+                  <X size={15} />
+                </button>
+              </div>
+            </div>
+
+            {/* Modal Body */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8 p-5 sm:p-8 items-center">
+              {/* Left: Studio Browser Mockup Frame */}
+              <div className="lg:col-span-7 relative">
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -inset-4 rounded-3xl bg-orange-500/12 blur-2xl"
+                />
+                <div className="relative overflow-hidden rounded-xl border border-white/15 bg-[#18181b] shadow-2xl">
+                  {/* Browser Chrome */}
+                  <div className="flex items-center gap-2 border-b border-white/10 bg-[#121214] px-3.5 py-2.5">
+                    <span className="h-2.5 w-2.5 rounded-full bg-red-500/75" />
+                    <span className="h-2.5 w-2.5 rounded-full bg-amber-400/75" />
+                    <span className="h-2.5 w-2.5 rounded-full bg-emerald-500/75" />
+                    <span className="ml-2 truncate rounded-md bg-white/5 px-2.5 py-0.5 font-mono text-[10px] text-white/45">
+                      {modalProj.liveLink.replace(/^https?:\/\//, '').replace(/\/$/, '')}
+                    </span>
+                  </div>
+                  <div className="aspect-[16/10] w-full overflow-hidden bg-[#0a0a0a]">
+                    <img
+                      src={modalProj.image}
+                      alt={modalProj.title}
+                      loading="lazy"
+                      decoding="async"
+                      className="h-full w-full object-cover"
+                    />
                   </div>
                 </div>
-                
-                <div className="modal-links">
-                  <a href={modalProj.liveLink} target="_blank" rel="noreferrer" className="modal-btn modal-btn-primary">
-                    View Live Site
+              </div>
+
+              {/* Right: Details + Stack + Actions */}
+              <div className="lg:col-span-5 flex flex-col gap-5">
+                <div>
+                  <h2 className="text-2xl sm:text-4xl font-semibold tracking-[-0.03em] text-white">
+                    {modalProj.title}
+                  </h2>
+                  <p className="mt-1 text-sm font-medium text-orange-400">
+                    {modalProj.subtitle}
+                  </p>
+                </div>
+
+                <p className="text-sm sm:text-[15px] leading-relaxed text-white/75">
+                  {modalProj.description}
+                </p>
+
+                <div>
+                  <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.16em] text-white/45 mb-2.5">
+                    Architecture &amp; Stack
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {modalProj.stack.map((s) => (
+                      <span
+                        key={s}
+                        className="rounded-full border border-white/15 bg-white/5 px-3 py-1 text-xs font-medium text-white/85"
+                      >
+                        {s}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2.5 pt-2">
+                  <a
+                    href={modalProj.liveLink}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-full bg-orange-500 px-5 py-2.5 text-xs font-semibold text-white shadow-[0_8px_24px_rgba(249,115,22,0.3)] transition hover:bg-orange-600"
+                  >
+                    <span>Visit Live</span>
+                    <ArrowUpRight size={14} />
                   </a>
-                  {modalProj.repoLink ? (
-                    <a href={modalProj.repoLink} target="_blank" rel="noreferrer" className="modal-btn modal-btn-secondary">
+
+                  {modalProj.repoLink && (
+                    <a
+                      href={modalProj.repoLink}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="rounded-full border border-white/20 px-5 py-2.5 text-xs font-semibold text-white/90 transition hover:border-white hover:bg-white/10"
+                    >
                       GitHub Repo
                     </a>
-                  ) : (
-                    <span className="modal-badge-status">
-                      <span className="live-dot" /> Live Production
-                    </span>
                   )}
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const title = modalProj.title;
+                      setModalProj(null);
+                      window.dispatchEvent(
+                        new CustomEvent('pyro:ask', {
+                          detail: `Tell me about ${title} and how Soumya built it`,
+                        })
+                      );
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-orange-500/40 bg-orange-500/10 px-4 py-2.5 text-xs font-semibold text-orange-300 transition hover:bg-orange-500 hover:text-white cursor-pointer"
+                  >
+                    <Sparkles size={13} />
+                    <span>Ask Pyro</span>
+                  </button>
                 </div>
               </div>
-            </>
-          )}
+            </div>
+          </div>
         </div>
-      </div>
+      )}
 
       <style>{`
         /* ===== FOLDER ANIMATION ===== */
         .proj-scroll-runway {
           position: relative;
-          height: 450vh; /* 4.5 screens of scrolling for the sequence */
+          height: 480vh; /* Snappy folder reveal + horizontal filmstrip glide */
           /* Bold orange background as requested */
           background: linear-gradient(135deg, #FF6B00 0%, #E63900 100%);
         }
@@ -410,6 +702,31 @@ export function Projects() {
         .proj-label.proj-visible {
           opacity: 1;
           transform: translateY(0);
+        }
+
+        .proj-scroll-hint {
+          display: flex;
+          align-items: center;
+          gap: 6px;
+          margin-top: 8px;
+          font-family: var(--font-sans);
+          font-size: clamp(0.75rem, 1vw, 0.875rem);
+          font-weight: 500;
+          color: rgba(0, 0, 0, 0.72);
+          letter-spacing: -0.01em;
+          transform: translateY(8px);
+          transition: transform 0.6s ease 0.1s;
+        }
+        .proj-scroll-hint.proj-visible {
+          transform: translateY(0);
+        }
+        .proj-scroll-arrow {
+          display: inline-block;
+          animation: projHintBounce 1.6s ease-in-out infinite;
+        }
+        @keyframes projHintBounce {
+          0%, 100% { transform: translateY(0); }
+          50% { transform: translateY(3px); }
         }
 
         /* RIG */
